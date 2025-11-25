@@ -54,7 +54,7 @@ from components import StorageManager  # Ensure components.py is in the same dir
 # Async vLLM streaming request
 # =====================================================================
 
-async def send_to_vllm(effective_context_tokens: int, num_question_tokens: int, device: str, max_tokens: int) -> Tuple[float, float]:
+async def send_to_vllm(effective_context_tokens: int, num_question_tokens: int, device: str, max_tokens: int, dummy_run: bool) -> Tuple[float, float]:
     """
     Send a streaming request to vLLM and compute:
         - TTFT: time from request to first token
@@ -83,35 +83,34 @@ async def send_to_vllm(effective_context_tokens: int, num_question_tokens: int, 
     total_gap = 0.0
 
     timeout = aiohttp.ClientTimeout(total=None)
-    async with aiohttp.ClientSession(timeout=timeout) as session:
-        async with session.post(url, json=payload) as resp:
-            resp.raise_for_status()
+    if not dummy_run:
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.post(url, json=payload) as resp:
+                resp.raise_for_status()
 
-            # Parse SSE-like streaming responses: lines begin with "data: "
-            async for raw_line in resp.content:
-                if not raw_line:
-                    continue
-                line = raw_line.strip()
-                if not line or not line.startswith(b"data: "):
-                    continue
+                # Parse SSE-like streaming responses: lines begin with "data: "
+                async for raw_line in resp.content:
+                    if not raw_line:
+                        continue
+                    line = raw_line.strip()
+                    if not line or not line.startswith(b"data: "):
+                        continue
 
-                data = line[6:]
-                print(f"Data: {data}")
-                if data == b"[DONE]":
-                    break
+                    data = line[6:]
+                    if data == b"[DONE]":
+                        break
 
-                now = time.perf_counter()
-                if first is None:
-                    first = now
-                else:
-                    total_gap += now - last
-                last = now
-                count += 1
+                    now = time.perf_counter()
+                    if first is None:
+                        first = now
+                    else:
+                        total_gap += now - last
+                    last = now
+                    count += 1
 
     ttft = (first - start) if first is not None else 0.0
     itl = (total_gap / (count - 1)) if count > 1 else 0.0
 
-    print(f"Output {count} tokens")
     return ttft, itl
 
 
@@ -195,6 +194,7 @@ async def process_row(
 
     dataset = row["dataset"]
     index_in_dataset = row["index_in_dataset"]
+    question_id = row["question_id"]
     num_context_tokens = row.get("num_context_tokens", None)
     num_question_tokens = row.get("num_question_tokens", None)
     num_answer_tokens = row.get("num_answer_tokens", None)
@@ -215,12 +215,14 @@ async def process_row(
         num_question_tokens=num_question_tokens,
         device=device,
         max_tokens=num_answer_tokens,
+        dummy_run=args.dummy_run,
     )
 
     results.append(
         {
             "dataset": dataset,
             "index_in_dataset": index_in_dataset,
+            "question_id": question_id,
             "timestamp": target_ts,
             "hit": bool(hit),
             "rate": rate,
@@ -261,6 +263,7 @@ def main():
     parser.add_argument("--in", dest="input_csv", required=True)
     parser.add_argument("--out", dest="output_csv", required=True)
     parser.add_argument("--qps", type=float, default=1.0)
+    parser.add_argument("--dummy-run", action="store_true")
     args = parser.parse_args()
 
     asyncio.run(async_main(args))
