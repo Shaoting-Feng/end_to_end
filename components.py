@@ -8,7 +8,6 @@ class Object:
         self,
         name: str,
         num_context_tokens: int,
-        size: float,
         rate: float = 0.0,
         rate_score: dict | None = None,
     ):
@@ -20,7 +19,7 @@ class Object:
         rate_score: 字典 {rate: score}，记录不同压缩率下的得分
         """
         self.name = name
-        self.size = size
+        self.size = kv_cache_calculator(num_context_tokens)
         self.rate = rate
         self.device = None  # 'cpu' / 'ssd' / 'remote'
         self.rate_score = rate_score if rate_score is not None else {}
@@ -469,7 +468,9 @@ class StorageManager:
 
 def kv_cache_calculator(length: int) -> float:
     model = os.getenv("MODEL", "meta-llama/Llama-3.1-8B-Instruct")
-    if model == "meta-llama/Llama-3.1-8B-Instruct":
+    if model == "meta-llama/Llama-3.1-8B-Instruct" or "meta-llama/Meta-Llama-3.1-8B-Instruct":
         gb_per_token = 0.1221 / 1000  # GB
+    elif model == "Qwen/Qwen2.5-14B-Instruct":
+        gb_per_token = 0.1831 / 1000  # GB
     total_gb = length * gb_per_token
     return total_gb

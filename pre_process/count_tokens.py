@@ -1,6 +1,34 @@
 #!/usr/bin/env python3
+
+"""
+This script counts context tokens for each row in a CSV by sending the context
+field to a running vLLM server’s /tokenize endpoint. It outputs a new CSV with:
+
+  dataset, index_in_dataset, num_context_tokens
+
+Arguments
+---------
+--in (required)
+    Input CSV containing 'dataset', 'index_in_dataset', and 'context'.
+
+--out (required)
+    Output CSV path.
+
+--model (default: meta-llama/Llama-3.1-8B-Instruct)
+    Model name to send to vLLM /tokenize.
+
+--port (default: 8000)
+    Port of the local vLLM server.
+
+Example
+-------
+python3 ../end_to_end/pre_process/count_tokens.py \
+    --in ../openai_generated_questions/models/cleaned.csv \
+    --out ../openai_generated_questions/models/tokens_qwen14b.csv \
+    --model "Qwen/Qwen2.5-14B-Instruct"
+"""
+
 import csv
-import json
 import requests
 import argparse
 import sys
