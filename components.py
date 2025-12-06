@@ -467,8 +467,12 @@ class StorageManager:
             return False, (obj.rate, obj.device)
 
 def kv_cache_calculator(length: int) -> float:
-    model = os.getenv("MODEL", "meta-llama/Llama-3.1-8B-Instruct")
-    if model == "meta-llama/Llama-3.1-8B-Instruct" or "meta-llama/Meta-Llama-3.1-8B-Instruct":
+    model = os.getenv("MODEL", "")
+    if model in (
+        "meta-llama/Llama-3.1-8B-Instruct",
+        "meta-llama/Meta-Llama-3.1-8B-Instruct",
+        "mistralai/Mistral-7B-Instruct-v0.3"
+    ):
         gb_per_token = 0.1221 / 1000  # GB
     elif model == "Qwen/Qwen2.5-14B-Instruct":
         gb_per_token = 0.1831 / 1000  # GB
