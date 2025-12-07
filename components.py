@@ -476,5 +476,9 @@ def kv_cache_calculator(length: int) -> float:
         gb_per_token = 0.1221 / 1000  # GB
     elif model == "Qwen/Qwen2.5-14B-Instruct":
         gb_per_token = 0.1831 / 1000  # GB
+    elif model == "lmsys/longchat-7b-v1.5-32k":
+        gb_per_token = 0.4883 / 1000  # GB
+    elif model == "Qwen/Qwen3-30B-A3B-Instruct-2507":
+        gb_per_token = 0.0915 / 1000  # GB
     total_gb = length * gb_per_token
     return total_gb
