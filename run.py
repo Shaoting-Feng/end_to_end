@@ -3,19 +3,17 @@
 
 """
 run.py — Async pipeline for sending requests to vLLM and recording TTFT/ITL.
-
-Usage:
-    python run.py --in input.csv --out output.csv [--qps 1.0] [--port 8000] [--model MODEL] [--n_rows N]
+Updates: Writes to CSV row-by-row for data safety.
 """
 
 import argparse
 import asyncio
 import time
+import csv
+import os
 from typing import Tuple, List
 import pandas as pd
 import aiohttp
-import os
-
 
 # =====================================================================
 # Async vLLM streaming request
@@ -99,19 +97,19 @@ def build_request(
 
 
 # =====================================================================
-# Per-row async worker
+# Per-row async worker (Writes immediately)
 # =====================================================================
 
 async def process_row(
-    i: int,
     row: pd.Series,
+    target_ts: float,
     args: argparse.Namespace,
     start_time: float,
-    results: list,
+    file_lock: asyncio.Lock,
+    fieldnames: List[str]
 ) -> None:
 
-    target_ts = i / args.qps
-
+    # Wait until the target timestamp is reached
     now = time.perf_counter()
     elapsed = now - start_time
     delay = target_ts - elapsed
@@ -126,26 +124,35 @@ async def process_row(
     ssd_token = int(row["ssd_token"])
     remote_token = int(row["remote_token"])
 
-    ttft, itl = await send_to_vllm(
-        prefill_token=prefill_token,
-        cpu_token=cpu_token,
-        ssd_token=ssd_token,
-        remote_token=remote_token,
-        num_answers=10,
-        port=args.port,
-        model=args.model,
-    )
+    try:
+        ttft, itl = await send_to_vllm(
+            prefill_token=prefill_token,
+            cpu_token=cpu_token,
+            ssd_token=ssd_token,
+            remote_token=remote_token,
+            num_answers=10,
+            port=args.port,
+            model=args.model,
+        )
+    except Exception as e:
+        print(f"Error processing question_id {question_id}: {e}")
+        ttft, itl = -1.0, -1.0
 
-    results.append(
-        {
-            "dataset": dataset,
-            "index_in_dataset": index_in_dataset,
-            "question_id": question_id,
-            "timestamp": target_ts,
-            "ttft": ttft,
-            "itl": itl,
-        }
-    )
+    result_row = {
+        "dataset": dataset,
+        "index_in_dataset": index_in_dataset,
+        "question_id": question_id,
+        "timestamp": target_ts,
+        "ttft": ttft,
+        "itl": itl,
+    }
+
+    # --- Write Row Safely ---
+    # We use a lock to ensure lines don't get mixed up if two requests finish simultaneously
+    async with file_lock:
+        with open(args.output_csv, "a", newline="") as f:
+            writer = csv.DictWriter(f, fieldnames=fieldnames)
+            writer.writerow(result_row)
 
 
 # =====================================================================
@@ -156,43 +163,74 @@ async def async_main(args: argparse.Namespace) -> None:
 
     df = pd.read_csv(args.input_csv)
 
-    # NEW: limit number of rows
     if args.n_rows is not None:
         df = df.head(args.n_rows)
 
-    results = [];
-    start_time = time.perf_counter()
+    # --- Determine Scheduling Strategy ---
+    if args.time_csv:
+        time_df = pd.read_csv(args.time_csv)
+        if "relative_seconds" not in time_df.columns:
+            raise ValueError("time_csv must contain a 'relative_seconds' column.")
+        
+        if args.n_rows is not None:
+            time_df = time_df.head(args.n_rows)
 
-    tasks = []
-    for i, (_, row) in enumerate(df.iterrows()):
-        tasks.append(
-            asyncio.create_task(process_row(i, row, args, start_time, results))
-        )
+        if len(time_df) < len(df):
+            raise ValueError(f"time_csv rows ({len(time_df)}) < input_csv rows ({len(df)}).")
+        target_timestamps = time_df["relative_seconds"].tolist()
+    else:
+        if args.qps <= 0:
+            raise ValueError("QPS must be > 0")
+        target_timestamps = [i / args.qps for i in range(len(df))]
 
-    await asyncio.gather(*tasks)
-
-    # --- Create directory if not exists ---
+    # --- Initialize Output File ---
     out_dir = os.path.dirname(args.output_csv)
     if out_dir != "":
         os.makedirs(out_dir, exist_ok=True)
 
-    pd.DataFrame(results).to_csv(args.output_csv, index=False)
+    fieldnames = ["dataset", "index_in_dataset", "question_id", "timestamp", "ttft", "itl"]
+    
+    # Create file and write header immediately
+    with open(args.output_csv, "w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=fieldnames)
+        writer.writeheader()
+
+    # Lock to control file writing concurrency
+    file_lock = asyncio.Lock()
+    start_time = time.perf_counter()
+    tasks = []
+    for i, (_, row) in enumerate(df.iterrows()):
+        target_ts = float(target_timestamps[i])
+        tasks.append(
+            asyncio.create_task(
+                process_row(row, target_ts, args, start_time, file_lock, fieldnames)
+            )
+        )
+
+    await asyncio.gather(*tasks)
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--in", dest="input_csv", required=True)
     parser.add_argument("--out", dest="output_csv", required=True)
+    
+    parser.add_argument(
+        "--time_csv",
+        type=str,
+        default=None,
+        help="Optional CSV with 'relative_seconds' for scheduling.",
+    )
+    
     parser.add_argument("--qps", type=float, default=1.0)
     parser.add_argument("--port", type=str, default="8000")
     parser.add_argument("--model", type=str, default="meta-llama/Llama-3.1-8B-Instruct")
 
-    # NEW ARGUMENT
     parser.add_argument(
         "--n_rows",
         type=int,
         default=None,
-        help="Only run first N rows from CSV (default: all rows)",
+        help="Only run first N rows from CSV",
     )
 
     args = parser.parse_args()
