@@ -72,7 +72,7 @@ async def send_to_vllm(
 
     ttft = (first - start) if first is not None else 0.0
     itl = (total_gap / (count - 1)) if count > 1 else 0.0
-    return ttft, itl
+    return ttft, itl, count
 
 
 # =====================================================================
@@ -123,20 +123,26 @@ async def process_row(
     cpu_token = int(row["cpu_token"])
     ssd_token = int(row["ssd_token"])
     remote_token = int(row["remote_token"])
+    is_update_entry = row.get("is_update_entry", False)
+
+    if is_update_entry:
+        num_answers = 190
+    else:
+        num_answers = 10
 
     try:
-        ttft, itl = await send_to_vllm(
+        ttft, itl, num_decoding_tokens = await send_to_vllm(
             prefill_token=prefill_token,
             cpu_token=cpu_token,
             ssd_token=ssd_token,
             remote_token=remote_token,
-            num_answers=10,
+            num_answers=num_answers,
             port=args.port,
             model=args.model,
         )
     except Exception as e:
         print(f"Error processing question_id {question_id}: {e}")
-        ttft, itl = -1.0, -1.0
+        ttft, itl, num_decoding_tokens = -1.0, -1.0, -1
 
     result_row = {
         "dataset": dataset,
@@ -145,6 +151,7 @@ async def process_row(
         "timestamp": target_ts,
         "ttft": ttft,
         "itl": itl,
+        "num_decoding_tokens": num_decoding_tokens,
     }
 
     # --- Write Row Safely ---
@@ -188,7 +195,7 @@ async def async_main(args: argparse.Namespace) -> None:
     if out_dir != "":
         os.makedirs(out_dir, exist_ok=True)
 
-    fieldnames = ["dataset", "index_in_dataset", "question_id", "timestamp", "ttft", "itl"]
+    fieldnames = ["dataset", "index_in_dataset", "question_id", "timestamp", "ttft", "itl", "num_decoding_tokens"]
     
     # Create file and write header immediately
     with open(args.output_csv, "w", newline="") as f:

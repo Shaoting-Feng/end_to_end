@@ -67,7 +67,7 @@ class StorageManager:
         with open(csv_path, newline="") as f:
             reader = csv.DictReader(f)
             for row in reader:
-                dev_raw = (row.get("\ufeffdevice") or "").strip()
+                dev_raw = (row.get('device') or row.get('\ufeffdevice') or '').strip()
                 a_raw = (row.get("A") or "").strip()
                 b_raw = (row.get("B") or "").strip()
 
