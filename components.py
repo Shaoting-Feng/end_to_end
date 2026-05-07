@@ -480,5 +480,11 @@ def kv_cache_calculator(length: int) -> float:
         gb_per_token = 0.4883 / 1000  # GB
     elif model == "Qwen/Qwen3-30B-A3B-Instruct-2507":
         gb_per_token = 0.0915 / 1000  # GB
+    elif model == "openai/gpt-oss-120b":
+        # 18 full-attention layers (the other 18 are sliding_window=128 and
+        # contribute a constant ~4.5 MB independent of context length, ignored).
+        # Per token (bf16): 18 layers * 2 (K,V) * 8 kv_heads * 64 head_dim * 2 B
+        # = 36 864 B = 3.43e-5 GB/token = 0.0343 / 1000 GB/token.
+        gb_per_token = 0.0343 / 1000  # GB
     total_gb = length * gb_per_token
     return total_gb
