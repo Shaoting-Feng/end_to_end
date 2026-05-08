@@ -12,6 +12,7 @@ import time
 import csv
 import os
 from typing import Tuple, List
+import numpy as np
 import pandas as pd
 import aiohttp
 
@@ -193,7 +194,9 @@ async def async_main(args: argparse.Namespace) -> None:
     else:
         if args.qps <= 0:
             raise ValueError("QPS must be > 0")
-        target_timestamps = [i / args.qps for i in range(len(df))]
+        rng = np.random.default_rng(args.seed)
+        gaps = rng.exponential(scale=1.0 / args.qps, size=len(df))
+        target_timestamps = np.cumsum(gaps).tolist()
 
     # --- Initialize Output File ---
     out_dir = os.path.dirname(args.output_csv)
@@ -243,6 +246,13 @@ def main():
         type=int,
         default=None,
         help="Only run first N rows from CSV",
+    )
+
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=42,
+        help="Seed for Poisson arrival sampling (fixed default for reproducibility).",
     )
 
     args = parser.parse_args()
