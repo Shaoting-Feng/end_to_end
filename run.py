@@ -125,10 +125,7 @@ async def process_row(
     remote_token = int(row["remote_token"])
     is_update_entry = row.get("is_update_entry", False)
 
-    if is_update_entry:
-        num_answers = 190
-    else:
-        num_answers = 10
+    num_answers = 10
 
     try:
         ttft, itl, num_decoding_tokens = await send_to_vllm(
