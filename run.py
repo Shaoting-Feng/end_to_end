@@ -123,7 +123,11 @@ async def process_row(
     cpu_token = int(row["cpu_token"])
     ssd_token = int(row["ssd_token"])
     remote_token = int(row["remote_token"])
-    is_update_entry = row.get("is_update_entry", False)
+    is_update_entry = bool(row.get("is_update_entry", False))
+
+    cpu_chunks_served = round(cpu_token / 256)
+    ssd_chunks_served = round(ssd_token / 256)
+    remote_chunks_served = round(remote_token / 256)
 
     num_answers = 10
 
@@ -149,6 +153,10 @@ async def process_row(
         "ttft": ttft,
         "itl": itl,
         "num_decoding_tokens": num_decoding_tokens,
+        "cpu_chunks_served": cpu_chunks_served,
+        "ssd_chunks_served": ssd_chunks_served,
+        "remote_chunks_served": remote_chunks_served,
+        "is_update_entry": is_update_entry,
     }
 
     # --- Write Row Safely ---
@@ -192,7 +200,7 @@ async def async_main(args: argparse.Namespace) -> None:
     if out_dir != "":
         os.makedirs(out_dir, exist_ok=True)
 
-    fieldnames = ["dataset", "index_in_dataset", "question_id", "timestamp", "ttft", "itl", "num_decoding_tokens"]
+    fieldnames = ["dataset", "index_in_dataset", "question_id", "timestamp", "ttft", "itl", "num_decoding_tokens", "cpu_chunks_served", "ssd_chunks_served", "remote_chunks_served", "is_update_entry"]
     
     # Create file and write header immediately
     with open(args.output_csv, "w", newline="") as f:
