@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
+import os
+import shutil
 import requests
 import argparse
-import random
+
+DEFAULT_DISK_CACHE_PATH = "/data/lmcache_kvcache/"
 
 def stream_prompt(name, prompt, url, model):
     print(f"\n=== {name} (Length: {len(prompt)}) ===")
@@ -27,44 +30,31 @@ def stream_prompt(name, prompt, url, model):
 
 
 def generate_prompts():
-    """Generates prompts of length X=1 to 256, containing only one type of token 
-       (8277, 8377, or 8477) per prompt.
+    """Generates one length-256 prompt per backend. run.py always emits
+    chunks that are multiples of 256 of a single magic token, so only the
+    length-256 entry in each backend is ever queried.
     """
-    prompts = []
-    
-    # Iterate over total length X from 1 to 256
-    for total_len in range(1, 257):
-        
-        # 1. Pure 8277 Prompts
-        N_8277, N_8377, N_8477 = total_len, 0, 0
-        prompt_8277 = ([8277] * total_len)
-        name_8277 = f"P_{total_len:03d}_{N_8277}-{N_8377}-{N_8477}_CPU"
-        prompts.append((name_8277, prompt_8277))
-        
-        # 2. Pure 8377 Prompts
-        N_8277, N_8377, N_8477 = 0, total_len, 0
-        prompt_8377 = ([8377] * total_len)
-        name_8377 = f"P_{total_len:03d}_{N_8277}-{N_8377}-{N_8477}_SSD"
-        prompts.append((name_8377, prompt_8377))
-        
-        # 3. Pure 8477 Prompts
-        N_8277, N_8377, N_8477 = 0, 0, total_len
-        prompt_8477 = ([8477] * total_len)
-        name_8477 = f"P_{total_len:03d}_{N_8277}-{N_8377}-{N_8477}_MOCK"
-        prompts.append((name_8477, prompt_8477))
-                    
-    return prompts
+    return [
+        ("P_256_256-0-0_CPU", [8277] * 256),
+        ("P_256_0-256-0_SSD", [8377] * 256),
+        ("P_256_0-0-256_MOCK", [8477] * 256),
+    ]
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--model", type=str, required=True)
+    parser.add_argument("--disk-path", type=str, default=DEFAULT_DISK_CACHE_PATH)
     args = parser.parse_args()
 
     url = f"http://localhost:{args.port}/v1/completions"
     model = args.model
-    
+
+    shutil.rmtree(args.disk_path, ignore_errors=True)
+    os.makedirs(args.disk_path, exist_ok=True)
+    print(f"Cleaned disk cache at {args.disk_path}")
+
     # Generate all the required prompts
     all_prompts = generate_prompts()
 
