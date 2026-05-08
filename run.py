@@ -88,10 +88,10 @@ def build_request(
 ) -> List[int]:
 
     prompt: List[int] = []
-    prompt += [8177] * prefill_token
     prompt += [8277] * (round(cpu_token / 256) * 256)
     prompt += [8377] * (round(ssd_token / 256) * 256)
     prompt += [8477] * (round(remote_token / 256) * 256)
+    prompt += [8177] * prefill_token
     prompt += [8000] * num_questions
     return prompt
 
