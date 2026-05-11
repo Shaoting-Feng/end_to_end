@@ -486,5 +486,17 @@ def kv_cache_calculator(length: int) -> float:
         # Per token (bf16): 18 layers * 2 (K,V) * 8 kv_heads * 64 head_dim * 2 B
         # = 36 864 B = 3.43e-5 GB/token = 0.0343 / 1000 GB/token.
         gb_per_token = 0.0343 / 1000  # GB
+    elif model == "openai/gpt-oss-20b":
+        # gpt-oss-20b has 24 transformer layers, alternating sliding_window=128
+        # and full_attention. Compression only fires on the 12 full-attn layers,
+        # but `_truncate_sliding_window_to_match` in the runner truncates the
+        # 12 sliding-window layers to the same length as the compressed
+        # full-attn layers — so the in-memory whole cache is uniformly at
+        # (1 - rate) * seq_len. We therefore charge per-token cost for the
+        # whole cache (all 24 layers), so press.compression_ratio acts as the
+        # whole-cache rate:
+        #   24 * 2 (K,V) * 8 kv_heads * 64 head_dim * 2 B (bf16)
+        #     = 49 152 B = 0.0458 / 1000 GB/token.
+        gb_per_token = 0.0458 / 1000  # GB
     total_gb = length * gb_per_token
     return total_gb
